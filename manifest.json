@@ -1,7 +1,7 @@
 {
-  "name": "Dual-Tank Water Controller",
-  "short_name": "WaterApp",
-  "description": "Dual-Tank Water Level & Pump Controller PWA",
+  "name": "HydroSense",
+  "short_name": "HydroSense",
+  "description": "HydroSense Dual-Tank Water Level & Pump Controller",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
