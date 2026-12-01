@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Water Controller PWA</title>
+  <title>HydroSense</title>
 
   <!-- PWA Manifest & Mobile Meta Tags -->
   <link rel="manifest" href="./manifest.json">
@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="WaterApp">
+  <meta name="apple-mobile-web-app-title" content="HydroSense">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 
@@ -22,8 +22,11 @@
     .badge-active { background-color: #065f46; color: #34d399; }
     .badge-inactive { background-color: #334155; color: #94a3b8; }
     .badge-warn { background-color: #78350f; color: #fcd34d; }
-    .badge-fault { background-color: #7f1d1d; color: #fca5a5; animation: pulse 2s infinite; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+    .badge-info { background-color: #0c4a6e; color: #38bdf8; }
+    .badge-fault { background-color: #7f1d1d; color: #fca5a5; border: 1px solid #dc2626; animation: pulse 2s infinite; }
+    .badge-leak { background-color: #7f1d1d; color: #fecaca; border: 2px solid #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.35); animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
+    input[type="time"]::-webkit-calendar-picker-indicator { filter: invert(0.8); }
   </style>
 </head>
 <body class="p-4 max-w-md mx-auto min-h-screen pb-12">
@@ -31,49 +34,120 @@
   <!-- Header -->
   <header class="flex justify-between items-center mb-6 pt-2">
     <div>
-      <h1 class="text-xl font-bold text-sky-400">Dual-Tank Controller</h1>
+      <h1 class="text-xl font-bold text-sky-400">HydroSense</h1>
       <p id="connection_status" class="text-xs text-slate-400">Connecting to ESP32...</p>
     </div>
     <div class="flex items-center gap-2">
       <button id="install_pwa_btn" onclick="installPwa()" class="hidden px-3 py-2 bg-sky-600 hover:bg-sky-500 rounded-xl text-xs font-semibold text-white shadow">
         📲 Install
       </button>
-      <button onclick="toggleSettings()" class="p-2 bg-slate-800 rounded-xl border border-slate-700 text-slate-300" aria-label="Settings">
+      <button onclick="toggleSettings()" class="p-2 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700 text-slate-300" aria-label="Settings">
         ⚙️
       </button>
     </div>
   </header>
 
   <!-- Settings Modal -->
-  <div id="settings_modal" class="card p-4 rounded-2xl mb-6 hidden space-y-3">
+  <div id="settings_modal" class="card p-4 rounded-2xl mb-6 hidden space-y-4">
+    <!-- ESP32 IP Address -->
     <div>
-      <h2 class="text-sm font-semibold mb-2 text-sky-300">ESP32 VPN IP Address</h2>
+      <h2 class="text-sm font-semibold mb-2 text-sky-300">ESP32 VPN / Local IP Address</h2>
       <div class="flex gap-2">
         <input type="text" id="esp_ip_input" placeholder="e.g. 192.168.1.150" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500">
         <button onclick="saveIp()" class="bg-sky-600 hover:bg-sky-500 text-white px-4 py-2 rounded-xl text-sm font-semibold">Save</button>
       </div>
     </div>
+
+    <!-- Settling Delay Configuration -->
     <div class="pt-3 border-t border-slate-700">
-      <h2 class="text-sm font-semibold mb-1 text-sky-300">Settling Delay Configuration</h2>
-      <p id="countdown_text" class="text-xs text-sky-400 font-mono mb-2">Lockout Countdown: 0m remaining</p>
+      <div class="flex justify-between items-center mb-1">
+        <h2 class="text-sm font-semibold text-sky-300">Settling Delay Configuration</h2>
+        <span id="configured_delay_txt" class="text-[11px] font-mono text-slate-400">--</span>
+      </div>
+      <p id="countdown_text" class="text-xs text-sky-400 font-mono mb-2">Settling Lockout: Inactive / Complete</p>
       <div class="flex gap-2">
-        <input type="number" id="delay_mins_input" placeholder="Mins (e.g. 360)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500">
+        <input type="number" id="delay_mins_input" min="1" max="1440" step="1" placeholder="Mins (1–1440)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500">
         <button onclick="setDelay()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold">Update</button>
       </div>
     </div>
-    <div class="pt-2 border-t border-slate-700">
-      <button onclick="syncClock()" class="w-full py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-xs font-semibold text-emerald-400">
-        🕒 Sync ESP32 RTC Clock with Phone
-      </button>
+
+    <!-- Rapid Depletion Leak Guard -->
+    <div class="pt-3 border-t border-slate-700">
+      <div class="flex justify-between items-center mb-1.5">
+        <h2 class="text-sm font-semibold text-sky-300">🛡️ Rapid Depletion Leak Guard</h2>
+        <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+          <input type="checkbox" id="rapid_drain_enabled" onchange="onRapidDrainToggle()" class="accent-sky-500 w-4 h-4 rounded">
+          <span>Enable</span>
+        </label>
+      </div>
+      <p id="rapid_drain_status_txt" class="text-[11px] text-slate-400 mb-2">Monitors for rapid Main Tank drop after refill (1–180 mins).</p>
+      <div class="flex gap-2">
+        <input type="number" id="rapid_drain_mins_input" min="1" max="180" step="1" placeholder="Window mins (1–180)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500 disabled:opacity-40">
+        <button onclick="saveRapidDrain()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold">Save</button>
+      </div>
     </div>
+
+    <!-- Scheduled Backwash Inhibit Window -->
+    <div class="pt-3 border-t border-slate-700">
+      <div class="flex justify-between items-center mb-1.5">
+        <h2 class="text-sm font-semibold text-sky-300">🗓️ Backwash Inhibit Window (IST)</h2>
+        <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+          <input type="checkbox" id="bw_window_enabled" onchange="onBackwashWindowToggle()" class="accent-sky-500 w-4 h-4 rounded">
+          <span>Enable</span>
+        </label>
+      </div>
+      <p id="bw_window_status_txt" class="text-[11px] text-slate-400 mb-2">Holds automatic pumping during scheduled filter backwash.</p>
+      <div class="grid grid-cols-2 gap-2 mb-2">
+        <div>
+          <label for="bw_window_start" class="block text-[10px] uppercase text-slate-400 mb-1">Start (IST)</label>
+          <input type="time" id="bw_window_start" value="06:15" onchange="updateMidnightHint()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500 disabled:opacity-40">
+        </div>
+        <div>
+          <label for="bw_window_end" class="block text-[10px] uppercase text-slate-400 mb-1">End (IST)</label>
+          <input type="time" id="bw_window_end" value="07:45" onchange="updateMidnightHint()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500 disabled:opacity-40">
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span id="bw_midnight_hint" class="text-[11px] text-amber-300 hidden">🌙 Crosses midnight</span>
+        <button onclick="saveBackwashWindow()" class="ml-auto bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold">Save Window</button>
+      </div>
+    </div>
+
+    <!-- Advanced / Diagnostics -->
+    <details class="pt-3 border-t border-slate-700">
+      <summary class="text-xs font-semibold text-slate-400 cursor-pointer select-none hover:text-slate-200">
+        🔧 Advanced / Diagnostics
+      </summary>
+      <div class="mt-3 space-y-2.5">
+        <div class="flex justify-between items-center bg-slate-900 px-3 py-2 rounded-xl border border-slate-800 text-xs">
+          <span class="text-slate-400">ESP32 Clock (IST)</span>
+          <span id="esp_system_time" class="font-mono text-slate-200">--</span>
+        </div>
+        <p class="text-[11px] text-slate-400">
+          NTP auto-syncs the RTC when Wi-Fi is online. Use manual sync only as an offline fallback.
+        </p>
+        <button onclick="syncClock()" class="w-full py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-xs font-semibold text-emerald-400">
+          🕒 Manual RTC Sync (UTC Fallback)
+        </button>
+      </div>
+    </details>
   </div>
 
   <!-- Fault Alert Banner -->
   <div id="fault_banner" class="badge-fault p-4 rounded-2xl mb-6 hidden">
-    <div class="flex items-center gap-2 font-bold mb-1">
-      <span>⚠️</span> <span>SYSTEM FAULT DETECTED</span>
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2 font-bold text-sm mb-1">
+          <span id="fault_icon">⚠️</span>
+          <span id="fault_title">SYSTEM FAULT DETECTED</span>
+        </div>
+        <p id="fault_desc" class="text-xs text-red-100 mb-1 hidden"></p>
+        <p id="fault_text" class="text-[11px] text-red-200/90 font-mono"></p>
+      </div>
+      <button onclick="sendPost('/api/reset?reboot=0')" class="shrink-0 px-3 py-2 bg-red-950/80 hover:bg-red-900 border border-red-400/60 rounded-xl text-xs font-bold text-red-100">
+        Reset Fault
+      </button>
     </div>
-    <p id="fault_text" class="text-xs text-red-200 font-mono"></p>
   </div>
 
   <!-- System Status Card -->
@@ -93,6 +167,19 @@
     <div class="flex justify-between items-center">
       <span class="text-sm text-slate-400">Wi-Fi Signal</span>
       <span id="wifi_rssi" class="text-xs font-mono text-slate-300">-- dBm</span>
+    </div>
+
+    <!-- Active Guard / Status Pills -->
+    <div id="status_pills_bar" class="hidden flex-wrap gap-2 mt-3 pt-3 border-t border-slate-700/80">
+      <span id="pill_bw_inhibit" class="hidden px-2.5 py-1 rounded-full text-[11px] font-semibold badge-warn">
+        ⏸️ Auto-fill held (Backwash Window)
+      </span>
+      <span id="pill_leak_watch" class="hidden px-2.5 py-1 rounded-full text-[11px] font-semibold badge-info">
+        🛡️ Leak watch active
+      </span>
+      <span id="pill_settling_lockout" class="hidden px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-sky-300 border border-sky-700/60">
+        ⏳ Settling Lockout
+      </span>
     </div>
   </div>
 
@@ -140,17 +227,65 @@
     </div>
   </div>
 
+  <!-- Usage & Lifetime Stats Card -->
+  <div class="card p-5 rounded-2xl mb-4 shadow-lg">
+    <h2 class="text-sm font-semibold text-slate-300 mb-3">📊 Usage &amp; Lifetime Stats</h2>
+    <div class="grid grid-cols-2 gap-3 text-xs">
+      <!-- Well Pump Stats -->
+      <div class="bg-slate-900 p-3 rounded-xl border border-slate-800 space-y-2">
+        <div class="font-semibold text-sky-400 text-[11px] uppercase tracking-wide">Well Pump</div>
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">Today</span>
+          <span id="stat_today_well" class="font-mono font-semibold text-slate-100">0m</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">Yesterday</span>
+          <span id="stat_yest_well" class="font-mono text-slate-300">0m</span>
+        </div>
+        <div class="pt-2 border-t border-slate-800">
+          <span class="text-[10px] text-slate-500 block uppercase">Lifetime</span>
+          <div class="flex justify-between items-baseline mt-0.5">
+            <span id="stat_total_well_time" class="font-mono font-bold text-sky-300">0h 0m</span>
+            <span id="stat_total_well_cycles" class="text-[10px] font-mono text-slate-400">0 runs</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter Pump Stats -->
+      <div class="bg-slate-900 p-3 rounded-xl border border-slate-800 space-y-2">
+        <div class="font-semibold text-emerald-400 text-[11px] uppercase tracking-wide">Filter Pump</div>
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">Today</span>
+          <span id="stat_today_filter" class="font-mono font-semibold text-slate-100">0m</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">Yesterday</span>
+          <span id="stat_yest_filter" class="font-mono text-slate-300">0m</span>
+        </div>
+        <div class="pt-2 border-t border-slate-800">
+          <span class="text-[10px] text-slate-500 block uppercase">Lifetime</span>
+          <div class="flex justify-between items-baseline mt-0.5">
+            <span id="stat_total_filter_time" class="font-mono font-bold text-emerald-300">0h 0m</span>
+            <span id="stat_total_filter_cycles" class="text-[10px] font-mono text-slate-400">0 runs</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Relays / Pumps Manual Controls Card -->
   <div class="card p-5 rounded-2xl mb-4 shadow-lg">
-    <h2 class="text-sm font-semibold text-slate-300 mb-3">Pump & Safeguard Controls</h2>
+    <h2 class="text-sm font-semibold text-slate-300 mb-3">Pump &amp; Safeguard Controls</h2>
     <div class="grid grid-cols-2 gap-3 mb-3">
       <button onclick="toggleWellPump()" id="btn_well" class="p-3 rounded-xl font-bold text-xs border border-slate-700 bg-slate-800 text-slate-300">
         Well Pump<br><span class="text-[10px] font-normal text-slate-400 block">(Fills Settlement)</span>
         <span id="well_txt" class="text-[11px] font-mono mt-1 inline-block text-slate-400">OFF</span>
+        <span id="well_started" class="hidden text-[10px] font-normal font-mono text-emerald-200/80 block mt-0.5"></span>
       </button>
       <button onclick="toggleFilterPump()" id="btn_filter" class="p-3 rounded-xl font-bold text-xs border border-slate-700 bg-slate-800 text-slate-300">
         Filter Pump<br><span class="text-[10px] font-normal text-slate-400 block">(Fills Main Tank)</span>
         <span id="filter_txt" class="text-[11px] font-mono mt-1 inline-block text-slate-400">OFF</span>
+        <span id="filter_started" class="hidden text-[10px] font-normal font-mono text-emerald-200/80 block mt-0.5"></span>
       </button>
     </div>
     <button onclick="toggleBackwashPower()" id="btn_bw" class="w-full p-2.5 mb-3 rounded-xl font-bold text-xs border border-slate-700 bg-slate-800 text-slate-300 flex justify-between items-center px-4">
@@ -196,15 +331,18 @@
 
   <!-- Event Log Card -->
   <div class="card p-5 rounded-2xl mb-4 shadow-lg">
-    <h2 class="text-sm font-semibold text-slate-300 mb-2">Recent Event Log</h2>
-    <div id="event_log_box" class="bg-slate-900 p-3 rounded-xl border border-slate-800 font-mono text-[11px] text-slate-300 space-y-1 max-h-32 overflow-y-auto">
-      <div>Waiting for data...</div>
+    <div class="flex justify-between items-center mb-2">
+      <h2 class="text-sm font-semibold text-slate-300">Recent Event Log</h2>
+      <span id="event_count" class="text-[11px] font-mono text-slate-400">0 / 20</span>
+    </div>
+    <div id="event_log_box" class="bg-slate-900 p-3 rounded-xl border border-slate-800 font-mono text-[11px] text-slate-300 space-y-1.5 max-h-60 overflow-y-auto">
+      <div class="text-slate-500">Waiting for data...</div>
     </div>
   </div>
 
   <!-- System Safety Card -->
   <div class="card p-5 rounded-2xl shadow-lg">
-    <h2 class="text-sm font-semibold text-red-400 mb-3">Emergency & Maintenance</h2>
+    <h2 class="text-sm font-semibold text-red-400 mb-3">Emergency &amp; Maintenance</h2>
     <div class="grid grid-cols-2 gap-2">
       <button onclick="sendPost('/api/reset?reboot=0')" class="py-2.5 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-600/50 rounded-xl text-xs font-bold text-amber-300">
         Clear Locks/Faults
@@ -252,6 +390,36 @@
     let wellPumpState = false;
     let filterPumpState = false;
     let backwashEnabledState = true;
+    let lastStatusData = null;
+    let settingsHydrated = false;
+    let isFetchingStatus = false;
+
+    const FAULT_INFO = {
+      MAIN_RAPID_DEPLETION: {
+        icon: '🚨',
+        title: 'RAPID LEAK / DEPLETION DETECTED',
+        desc: 'Main Tank dropped rapidly right after filling. Inspect plumbing, valves, or overflow before resetting.',
+        isLeak: true
+      },
+      SETTLE_SENSORS_INVERTED: {
+        icon: '⚠️',
+        title: 'SETTLEMENT SENSORS INVERTED',
+        desc: 'Upper level sensor reads WET while a lower sensor reads DRY. Inspect float switches and wiring.',
+        isLeak: false
+      },
+      WELL_PUMP_RUNTIME_EXCEEDED: {
+        icon: '⚠️',
+        title: 'WELL PUMP RUNTIME EXCEEDED',
+        desc: 'Well Pump exceeded maximum safe runtime and was shut off automatically.',
+        isLeak: false
+      },
+      FILTER_PUMP_RUNTIME_EXCEEDED: {
+        icon: '⚠️',
+        title: 'FILTER PUMP RUNTIME EXCEEDED',
+        desc: 'Filter Pump exceeded maximum safe runtime and was shut off automatically.',
+        isLeak: false
+      }
+    };
 
     // Support passing ?ip=192.168.x.x in the URL
     window.addEventListener('DOMContentLoaded', () => {
@@ -277,7 +445,41 @@
       return `${m}m ${s}s`;
     }
 
-    // Formats ISO-8601 string with timezone (e.g. 2026-10-31T20:10:00+05:30) cleanly
+    function formatLiveRuntime(secs) {
+      const total = Math.max(0, Math.floor(secs || 0));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const mm = String(m).padStart(2, '0');
+      const ss = String(s).padStart(2, '0');
+      return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+    }
+
+    function formatMinsCompact(mins) {
+      const total = Math.max(0, Math.floor(mins || 0));
+      if (total < 60) return `${total}m`;
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+
+    function formatLifetimeSecs(secs) {
+      const totalMins = Math.max(0, Math.floor((secs || 0) / 60));
+      const h = Math.floor(totalMins / 60);
+      const m = totalMins % 60;
+      return `${h}h ${m}m`;
+    }
+
+    function formatClockTime(isoStr) {
+      if (!isoStr) return "";
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return isoStr;
+      return d.toLocaleTimeString('en-IN', {
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+      });
+    }
+
+    // Formats ISO-8601 string with timezone (e.g. 2026-12-01T14:10:46+05:30) cleanly
     function formatDisplayTime(isoStr) {
       if (!isoStr || isoStr === "Never" || isoStr.startsWith("Uptime")) return isoStr || "Never";
       const d = new Date(isoStr);
@@ -307,36 +509,112 @@
       return `${days}d ${hrs % 24}h ago`;
     }
 
+    function formatEventTimestamp(isoStr, refDate) {
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return isoStr;
+      const now = refDate || new Date();
+      const sameDay =
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate();
+      if (sameDay) {
+        return d.toLocaleTimeString('en-IN', {
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+        });
+      }
+      return d.toLocaleString('en-IN', {
+        day: '2-digit', month: 'short',
+        hour: '2-digit', minute: '2-digit', hour12: true
+      });
+    }
+
+    function onRapidDrainToggle() {
+      const enabledEl = document.getElementById('rapid_drain_enabled');
+      const minsEl = document.getElementById('rapid_drain_mins_input');
+      if (!enabledEl || !minsEl) return;
+      minsEl.disabled = !enabledEl.checked;
+      if (enabledEl.checked && (!minsEl.value || parseInt(minsEl.value, 10) <= 0)) {
+        minsEl.value = 30;
+      }
+    }
+
+    function onBackwashWindowToggle() {
+      const enabledEl = document.getElementById('bw_window_enabled');
+      const startEl = document.getElementById('bw_window_start');
+      const endEl = document.getElementById('bw_window_end');
+      if (!enabledEl || !startEl || !endEl) return;
+      const disabled = !enabledEl.checked;
+      startEl.disabled = disabled;
+      endEl.disabled = disabled;
+      updateMidnightHint();
+    }
+
+    function updateMidnightHint() {
+      const startEl = document.getElementById('bw_window_start');
+      const endEl = document.getElementById('bw_window_end');
+      const hintEl = document.getElementById('bw_midnight_hint');
+      if (!startEl || !endEl || !hintEl) return;
+      const startVal = startEl.value;
+      const endVal = endEl.value;
+      if (startVal && endVal && startVal > endVal) {
+        hintEl.classList.remove('hidden');
+      } else {
+        hintEl.classList.add('hidden');
+      }
+    }
+
+    function populateSettingsFromStatus(data) {
+      if (!data) return;
+      const delayInput = document.getElementById('delay_mins_input');
+      if (delayInput && typeof data.settling_delay_mins === 'number') {
+        delayInput.value = data.settling_delay_mins;
+      }
+
+      const rdEnabled = document.getElementById('rapid_drain_enabled');
+      const rdInput = document.getElementById('rapid_drain_mins_input');
+      if (rdEnabled && rdInput && typeof data.rapid_drain_window_mins === 'number') {
+        const isEnabled = data.rapid_drain_window_mins > 0;
+        rdEnabled.checked = isEnabled;
+        rdInput.value = isEnabled ? data.rapid_drain_window_mins : (rdInput.value || 30);
+        rdInput.disabled = !isEnabled;
+      }
+
+      const bwEnabled = document.getElementById('bw_window_enabled');
+      const bwStart = document.getElementById('bw_window_start');
+      const bwEnd = document.getElementById('bw_window_end');
+      if (bwEnabled && bwStart && bwEnd) {
+        if (typeof data.backwash_window_enabled === 'boolean') {
+          bwEnabled.checked = data.backwash_window_enabled;
+        }
+        if (data.backwash_window_start) bwStart.value = data.backwash_window_start;
+        if (data.backwash_window_end) bwEnd.value = data.backwash_window_end;
+        onBackwashWindowToggle();
+      }
+      settingsHydrated = true;
+    }
+
     function toggleSettings() {
       let m = document.getElementById('settings_modal');
       m.classList.toggle('hidden');
-      if(!m.classList.contains('hidden') && espIp) {
-        document.getElementById('esp_ip_input').value = espIp;
+      if (!m.classList.contains('hidden')) {
+        if (espIp) {
+          document.getElementById('esp_ip_input').value = espIp;
+        }
+        if (lastStatusData) {
+          populateSettingsFromStatus(lastStatusData);
+        }
       }
     }
 
     function saveIp() {
       let val = document.getElementById('esp_ip_input').value.trim();
-      if(val) {
+      if (val) {
         espIp = val.replace(/^https?:\/\//, '').replace(/\/$/, '');
         localStorage.setItem('esp_ip', espIp);
+        settingsHydrated = false;
         document.getElementById('settings_modal').classList.add('hidden');
         fetchStatus();
       }
-    }
-
-    function syncClock() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
-      let epoch = Math.floor(Date.now() / 1000);
-      let tzOffsetSecs = -(new Date().getTimezoneOffset() * 60);
-      let localEpoch = epoch + tzOffsetSecs;
-      fetch(`http://${espIp}/api/sync_time?epoch=${localEpoch}`, {method: 'POST'})
-        .then(res => res.json())
-        .then(d => {
-          alert('RTC Clock synced: ' + (d.time || 'OK'));
-          fetchStatus();
-        })
-        .catch(() => alert('Failed to sync clock.'));
     }
 
     // Universal safe fetch with timeout across all mobile browsers
@@ -350,11 +628,115 @@
         .finally(() => clearTimeout(timer));
     }
 
+    async function postApi(endpoint) {
+      if (!espIp) {
+        throw new Error('ESP32 IP is not configured.');
+      }
+      const res = await fetchWithTimeout(`http://${espIp}${endpoint}`, { method: 'POST' }, 5000);
+      let body = null;
+      try {
+        body = await res.json();
+      } catch (_) {
+        body = null;
+      }
+      if (!res.ok) {
+        const errMsg = (body && (body.error || body.message)) || `HTTP ${res.status}`;
+        throw new Error(errMsg);
+      }
+      return body;
+    }
+
+    function syncClock() {
+      if (!espIp) return alert('Please set ESP32 IP first.');
+      // Send standard UTC Unix seconds (firmware handles IST +05:30 offset internally)
+      const utcEpoch = Math.floor(Date.now() / 1000);
+      postApi(`/api/sync_time?epoch=${utcEpoch}`)
+        .then(d => {
+          alert('RTC Clock synced: ' + ((d && d.time) || 'OK'));
+          fetchStatus();
+        })
+        .catch(err => alert('Failed to sync clock: ' + err.message));
+    }
+
+    function updatePumpButton(btnId, txtId, startedId, isRunning, runtimeSecs, startedAt) {
+      const btn = document.getElementById(btnId);
+      const txt = document.getElementById(txtId);
+      const startedEl = document.getElementById(startedId);
+      if (!btn || !txt) return;
+
+      btn.className = "p-3 rounded-xl font-bold text-xs border " + (isRunning
+        ? "bg-emerald-600/30 border-emerald-500 text-emerald-300"
+        : "bg-slate-800 border-slate-700 text-slate-300");
+
+      if (isRunning) {
+        const hasRuntime = typeof runtimeSecs === 'number' && runtimeSecs >= 0;
+        txt.innerText = hasRuntime ? `RUNNING • ${formatLiveRuntime(runtimeSecs)}` : "RUNNING";
+        txt.className = "text-[11px] font-mono mt-1 inline-block text-emerald-300";
+        if (startedEl) {
+          if (startedAt) {
+            startedEl.innerText = `Started ${formatClockTime(startedAt)}`;
+            startedEl.classList.remove('hidden');
+          } else {
+            startedEl.innerText = '';
+            startedEl.classList.add('hidden');
+          }
+        }
+      } else {
+        txt.innerText = "OFF";
+        txt.className = "text-[11px] font-mono mt-1 inline-block text-slate-400";
+        if (startedEl) {
+          startedEl.innerText = '';
+          startedEl.classList.add('hidden');
+        }
+      }
+    }
+
+    function renderEventLog(events, refDate) {
+      const box = document.getElementById('event_log_box');
+      const countEl = document.getElementById('event_count');
+      if (!box) return;
+
+      const list = Array.isArray(events) ? events.filter(Boolean) : [];
+      if (countEl) countEl.innerText = `${list.length} / 20`;
+
+      box.textContent = '';
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'text-slate-500';
+        empty.textContent = 'No events recorded yet.';
+        box.appendChild(empty);
+        return;
+      }
+
+      list.forEach((entry) => {
+        const row = document.createElement('div');
+        row.className = 'leading-snug border-b border-slate-800/70 pb-1 last:border-b-0 last:pb-0';
+        const sepIdx = entry.indexOf(' - ');
+        if (sepIdx !== -1) {
+          const tsRaw = entry.slice(0, sepIdx).trim();
+          const msg = entry.slice(sepIdx + 3).trim();
+          const tsSpan = document.createElement('span');
+          tsSpan.className = 'text-sky-400/90 mr-1.5';
+          tsSpan.textContent = `[${formatEventTimestamp(tsRaw, refDate)}]`;
+          const msgSpan = document.createElement('span');
+          msgSpan.className = 'text-slate-200';
+          msgSpan.textContent = msg;
+          row.appendChild(tsSpan);
+          row.appendChild(msgSpan);
+        } else {
+          row.textContent = entry;
+        }
+        box.appendChild(row);
+      });
+    }
+
     function fetchStatus() {
       if (!espIp) {
         document.getElementById('connection_status').innerText = "Configure ESP32 IP in ⚙️ settings";
         return;
       }
+      if (isFetchingStatus) return;
+      isFetchingStatus = true;
 
       fetchWithTimeout(`http://${espIp}/api/status`)
         .then(res => {
@@ -362,18 +744,100 @@
           return res.json();
         })
         .then(data => {
+          lastStatusData = data;
+          const refDate = data.system_time ? new Date(data.system_time) : new Date();
+
           document.getElementById('connection_status').innerText = `Connected (${espIp})`;
-          document.getElementById('sys_state').innerText = data.state;
+          document.getElementById('sys_state').innerText = data.state || '--';
           document.getElementById('sys_state').className = "px-3 py-1 rounded-full text-xs font-bold " + (data.state === 'IDLE' ? 'badge-inactive' : 'badge-active');
           document.getElementById('sys_mode').innerText = data.manual_mode ? "MANUAL OVERRIDE" : "AUTOMATIC";
-          document.getElementById('wifi_rssi').innerText = data.rssi + " dBm";
+          document.getElementById('wifi_rssi').innerText = (data.rssi !== undefined ? data.rssi : '--') + " dBm";
+
+          // Diagnostics ESP32 Clock
+          const espTimeEl = document.getElementById('esp_system_time');
+          if (espTimeEl && data.system_time) {
+            espTimeEl.innerText = formatDisplayTime(data.system_time);
+          }
+
+          // Hydrate settings inputs once on initial load if not already hydrated
+          if (!settingsHydrated) {
+            populateSettingsFromStatus(data);
+          }
+
+          // Update read-only settings summaries (safe during polling)
+          const cfgDelayEl = document.getElementById('configured_delay_txt');
+          if (cfgDelayEl && typeof data.settling_delay_mins === 'number') {
+            cfgDelayEl.innerText = `Configured: ${data.settling_delay_mins}m`;
+          }
+
+          const rdStatusEl = document.getElementById('rapid_drain_status_txt');
+          if (rdStatusEl && typeof data.rapid_drain_window_mins === 'number') {
+            if (data.rapid_drain_window_mins > 0) {
+              rdStatusEl.innerText = `Active window: ${data.rapid_drain_window_mins}m (${data.rapid_drain_armed ? 'Watch armed' : 'Idle'})`;
+            } else {
+              rdStatusEl.innerText = 'Currently disabled (0m). Enable to alert on rapid drop after refill.';
+            }
+          }
+
+          const bwWinStatusEl = document.getElementById('bw_window_status_txt');
+          if (bwWinStatusEl && typeof data.backwash_window_enabled === 'boolean') {
+            const winRange = `${data.backwash_window_start || '06:15'}–${data.backwash_window_end || '07:45'} IST`;
+            bwWinStatusEl.innerText = data.backwash_window_enabled
+              ? (data.backwash_inhibit_active ? `HOLDING auto-fill now (${winRange})` : `Scheduled daily: ${winRange}`)
+              : `Disabled (default ${winRange})`;
+          }
 
           // Backwash Power Safeguard Badge
-          backwashEnabledState = data.backwash_enabled;
+          backwashEnabledState = (data.backwash_enabled !== undefined) ? data.backwash_enabled : true;
           let bwBadge = document.getElementById('bw_status_badge');
           if (bwBadge) {
             bwBadge.innerText = backwashEnabledState ? "ENABLED (OK)" : "CUT OFF (LOW WATER)";
             bwBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold " + (backwashEnabledState ? "badge-active" : "badge-warn");
+          }
+
+          // Conditional Status Pills (Backwash Inhibit, Leak Watch, Settling Lockout)
+          const pillsBar = document.getElementById('status_pills_bar');
+          const pillBwInhibit = document.getElementById('pill_bw_inhibit');
+          const pillLeakWatch = document.getElementById('pill_leak_watch');
+          const pillLockout = document.getElementById('pill_settling_lockout');
+
+          let anyPill = false;
+          if (pillBwInhibit) {
+            if (data.backwash_inhibit_active) {
+              const range = (data.backwash_window_start && data.backwash_window_end)
+                ? ` ${data.backwash_window_start}–${data.backwash_window_end}`
+                : '';
+              pillBwInhibit.innerText = `⏸️ Auto-fill held (Backwash Window${range})`;
+              pillBwInhibit.classList.remove('hidden');
+              anyPill = true;
+            } else {
+              pillBwInhibit.classList.add('hidden');
+            }
+          }
+          if (pillLeakWatch) {
+            if (data.rapid_drain_armed) {
+              const win = data.rapid_drain_window_mins ? ` (${data.rapid_drain_window_mins}m)` : '';
+              pillLeakWatch.innerText = `🛡️ Leak watch active${win}`;
+              pillLeakWatch.classList.remove('hidden');
+              anyPill = true;
+            } else {
+              pillLeakWatch.classList.add('hidden');
+            }
+          }
+          if (pillLockout) {
+            if (data.settling_remaining_secs > 0) {
+              let mins = Math.floor(data.settling_remaining_secs / 60);
+              let secs = data.settling_remaining_secs % 60;
+              pillLockout.innerText = `⏳ Settling Lockout: ${mins}m ${secs}s`;
+              pillLockout.classList.remove('hidden');
+              anyPill = true;
+            } else {
+              pillLockout.classList.add('hidden');
+            }
+          }
+          if (pillsBar) {
+            pillsBar.classList.toggle('hidden', !anyPill);
+            pillsBar.classList.toggle('flex', anyPill);
           }
 
           // Last Refill Telemetry
@@ -387,32 +851,58 @@
           document.getElementById('last_main_dur').innerText    = formatDuration(data.last_main_duration_secs);
           document.getElementById('last_main_ago').innerText    = formatTimeAgo(mTime);
 
-          // Fault handling
+          // Usage & Lifetime Stats
+          const setEl = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.innerText = text;
+          };
+          setEl('stat_today_well', formatMinsCompact(data.today_well_mins));
+          setEl('stat_yest_well', formatMinsCompact(data.yesterday_well_mins));
+          setEl('stat_total_well_time', formatLifetimeSecs(data.total_well_secs));
+          setEl('stat_total_well_cycles', `${data.total_well_cycles || 0} runs`);
+
+          setEl('stat_today_filter', formatMinsCompact(data.today_filter_mins));
+          setEl('stat_yest_filter', formatMinsCompact(data.yesterday_filter_mins));
+          setEl('stat_total_filter_time', formatLifetimeSecs(data.total_filter_secs));
+          setEl('stat_total_filter_cycles', `${data.total_filter_cycles || 0} runs`);
+
+          // Fault handling (supports MAIN_RAPID_DEPLETION and existing fault enums)
           let faultBanner = document.getElementById('fault_banner');
           if (data.fault && data.fault !== "NONE") {
-            faultBanner.classList.remove('hidden');
+            const info = FAULT_INFO[data.fault] || {
+              icon: '⚠️',
+              title: 'SYSTEM FAULT DETECTED',
+              desc: '',
+              isLeak: false
+            };
+            faultBanner.className = (info.isLeak ? 'badge-leak' : 'badge-fault') + ' p-4 rounded-2xl mb-6';
+            document.getElementById('fault_icon').innerText = info.icon;
+            document.getElementById('fault_title').innerText = info.title;
+            const descEl = document.getElementById('fault_desc');
+            if (info.desc) {
+              descEl.innerText = info.desc;
+              descEl.classList.remove('hidden');
+            } else {
+              descEl.innerText = '';
+              descEl.classList.add('hidden');
+            }
             document.getElementById('fault_text').innerText = data.fault;
           } else {
             faultBanner.classList.add('hidden');
           }
 
-          // Well Pump & Filter Pump Buttons
-          wellPumpState = data.well_pump;
-          filterPumpState = data.filter_pump;
-          
-          let btnWell = document.getElementById('btn_well');
-          let txtWell = document.getElementById('well_txt');
-          if (btnWell && txtWell) {
-            btnWell.className = "p-3 rounded-xl font-bold text-xs border " + (wellPumpState ? "bg-emerald-600/30 border-emerald-500 text-emerald-300" : "bg-slate-800 border-slate-700 text-slate-300");
-            txtWell.innerText = wellPumpState ? "RUNNING" : "OFF";
-          }
+          // Well Pump & Filter Pump Buttons with Live Runtime
+          wellPumpState = Boolean(data.well_pump);
+          filterPumpState = Boolean(data.filter_pump);
 
-          let btnFilter = document.getElementById('btn_filter');
-          let txtFilter = document.getElementById('filter_txt');
-          if (btnFilter && txtFilter) {
-            btnFilter.className = "p-3 rounded-xl font-bold text-xs border " + (filterPumpState ? "bg-emerald-600/30 border-emerald-500 text-emerald-300" : "bg-slate-800 border-slate-700 text-slate-300");
-            txtFilter.innerText = filterPumpState ? "RUNNING" : "OFF";
-          }
+          updatePumpButton(
+            'btn_well', 'well_txt', 'well_started',
+            wellPumpState, data.well_pump_runtime_secs, data.well_pump_started_at
+          );
+          updatePumpButton(
+            'btn_filter', 'filter_txt', 'filter_started',
+            filterPumpState, data.filter_pump_runtime_secs, data.filter_pump_started_at
+          );
 
           let btnBw = document.getElementById('btn_bw');
           let txtBw = document.getElementById('bw_btn_txt');
@@ -423,13 +913,15 @@
           }
 
           // Sensors (3 Settlement + 2 Main)
-          updateSensorBadge('s_low', data.sensors.settle_low_wet, 'WET', 'DRY');
-          updateSensorBadge('s_mid', data.sensors.settle_mid_wet, 'WET', 'DRY');
-          updateSensorBadge('s_high', data.sensors.settle_high_wet, 'WET', 'DRY');
-          updateSensorBadge('m_mid', data.sensors.main_mid_demand, 'DEMAND', 'SATISFIED');
-          updateSensorBadge('m_high', data.sensors.main_high_full, 'FULL', 'OK');
+          if (data.sensors) {
+            updateSensorBadge('s_low', data.sensors.settle_low_wet, 'WET', 'DRY');
+            updateSensorBadge('s_mid', data.sensors.settle_mid_wet, 'WET', 'DRY');
+            updateSensorBadge('s_high', data.sensors.settle_high_wet, 'WET', 'DRY');
+            updateSensorBadge('m_mid', data.sensors.main_mid_demand, 'DEMAND', 'SATISFIED');
+            updateSensorBadge('m_high', data.sensors.main_high_full, 'FULL', 'OK');
+          }
 
-          // Countdown timer
+          // Countdown timer in Settings
           let cdElem = document.getElementById('countdown_text');
           if (cdElem) {
             if (data.settling_remaining_secs > 0) {
@@ -441,18 +933,15 @@
             }
           }
 
-          // Events
-          if (data.events && data.events.length > 0) {
-            let box = document.getElementById('event_log_box');
-            box.innerHTML = '';
-            data.events.forEach(e => {
-              if (e) box.innerHTML += `<div>${e}</div>`;
-            });
-          }
+          // Events (0..20 persisted ISO-8601 entries)
+          renderEventLog(data.events, isNaN(refDate.getTime()) ? new Date() : refDate);
         })
         .catch(err => {
           console.error("fetchStatus error:", err);
           document.getElementById('connection_status').innerText = `Connection lost (${err.message || 'Check VPN/IP'})`;
+        })
+        .finally(() => {
+          isFetchingStatus = false;
         });
     }
 
@@ -465,41 +954,103 @@
 
     function toggleWellPump() {
       if (!espIp) return alert('Please set ESP32 IP first.');
-      let target = (!wellPumpState) ? 1 : 0;
-      fetch(`http://${espIp}/api/well_pump?state=${target}`, {method: 'POST'})
-        .then(() => setTimeout(fetchStatus, 300));
+      const target = (!wellPumpState) ? 1 : 0;
+      postApi(`/api/well_pump?state=${target}`)
+        .then(() => setTimeout(fetchStatus, 300))
+        .catch(err => alert('Well Pump command failed: ' + err.message));
     }
 
     function toggleFilterPump() {
       if (!espIp) return alert('Please set ESP32 IP first.');
-      let target = (!filterPumpState) ? 1 : 0;
-      fetch(`http://${espIp}/api/filter_pump?state=${target}`, {method: 'POST'})
-        .then(() => setTimeout(fetchStatus, 300));
+      const target = (!filterPumpState) ? 1 : 0;
+      postApi(`/api/filter_pump?state=${target}`)
+        .then(() => setTimeout(fetchStatus, 300))
+        .catch(err => alert('Filter Pump command failed: ' + err.message));
     }
 
     function toggleBackwashPower() {
       if (!espIp) return alert('Please set ESP32 IP first.');
-      let target = (!backwashEnabledState) ? 1 : 0;
-      fetch(`http://${espIp}/api/backwash_power?state=${target}`, {method: 'POST'})
-        .then(() => setTimeout(fetchStatus, 300));
+      const target = (!backwashEnabledState) ? 1 : 0;
+      postApi(`/api/backwash_power?state=${target}`)
+        .then(() => setTimeout(fetchStatus, 300))
+        .catch(err => alert('Backwash Power command failed: ' + err.message));
     }
 
     function setDelay() {
       if (!espIp) return alert('Please set ESP32 IP first.');
-      let mins = document.getElementById('delay_mins_input').value;
-      if (mins > 0) {
-        fetch(`http://${espIp}/api/set_delay?mins=${mins}`, {method: 'POST'})
-          .then(() => {
-            alert('Delay updated successfully');
-            fetchStatus();
-          });
+      const raw = document.getElementById('delay_mins_input').value.trim();
+      if (!/^\d+$/.test(raw)) {
+        return alert('Please enter a whole number between 1 and 1440 minutes.');
       }
+      const mins = parseInt(raw, 10);
+      if (mins < 1 || mins > 1440) {
+        return alert('Settling delay must be between 1 and 1440 minutes.');
+      }
+      postApi(`/api/set_delay?mins=${mins}`)
+        .then(() => {
+          alert(`Settling delay updated to ${mins} minutes.`);
+          fetchStatus();
+        })
+        .catch(err => alert('Failed to update delay: ' + err.message));
+    }
+
+    function saveRapidDrain() {
+      if (!espIp) return alert('Please set ESP32 IP first.');
+      const enabled = document.getElementById('rapid_drain_enabled').checked;
+      let mins = 0;
+      if (enabled) {
+        const raw = document.getElementById('rapid_drain_mins_input').value.trim();
+        if (!/^\d+$/.test(raw)) {
+          return alert('Please enter a whole number between 1 and 180 minutes.');
+        }
+        mins = parseInt(raw, 10);
+        if (mins < 1 || mins > 180) {
+          return alert('Rapid depletion window must be between 1 and 180 minutes.');
+        }
+      }
+      postApi(`/api/rapid_drain?mins=${mins}`)
+        .then(d => {
+          const saved = (d && typeof d.rapid_drain_window_mins === 'number') ? d.rapid_drain_window_mins : mins;
+          alert(saved > 0 ? `Leak guard enabled (${saved}m window).` : 'Leak guard disabled.');
+          fetchStatus();
+        })
+        .catch(err => alert('Failed to save leak guard: ' + err.message));
+    }
+
+    function saveBackwashWindow() {
+      if (!espIp) return alert('Please set ESP32 IP first.');
+      const enabled = document.getElementById('bw_window_enabled').checked ? 1 : 0;
+      const start = document.getElementById('bw_window_start').value.trim();
+      const end = document.getElementById('bw_window_end').value.trim();
+      const timeRe = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+      let endpoint = `/api/backwash_window?enabled=${enabled}`;
+      if (enabled === 1 || (start && end)) {
+        if (!timeRe.test(start) || !timeRe.test(end)) {
+          return alert('Please enter valid Start and End times (HH:MM).');
+        }
+        if (start === end) {
+          return alert('Start and End times cannot be identical.');
+        }
+        endpoint += `&start=${start}&end=${end}`;
+      }
+
+      postApi(endpoint)
+        .then(d => {
+          const isEn = d ? d.backwash_window_enabled : (enabled === 1);
+          const s = (d && d.backwash_window_start) || start;
+          const e = (d && d.backwash_window_end) || end;
+          alert(isEn ? `Backwash window enabled (${s}–${e} IST).` : 'Backwash inhibit window disabled.');
+          fetchStatus();
+        })
+        .catch(err => alert('Failed to save backwash window: ' + err.message));
     }
 
     function sendPost(endpoint) {
       if (!espIp) return alert('Please set ESP32 IP first.');
-      fetch(`http://${espIp}${endpoint}`, {method: 'POST'})
-        .then(() => setTimeout(fetchStatus, 400));
+      postApi(endpoint)
+        .then(() => setTimeout(fetchStatus, 400))
+        .catch(err => alert('Command failed: ' + err.message));
     }
 
     // Poll status every 2 seconds
