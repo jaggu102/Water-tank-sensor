@@ -65,9 +65,20 @@
         <span id="configured_delay_txt" class="text-[11px] font-mono text-slate-400">--</span>
       </div>
       <p id="countdown_text" class="text-xs text-sky-400 font-mono mb-2">Settling Lockout: Inactive / Complete</p>
-      <div class="flex gap-2">
+      <div class="flex gap-2 mb-3">
         <input type="number" id="delay_mins_input" min="1" max="1440" step="1" placeholder="Mins (1–1440)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500">
         <button onclick="setDelay()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold">Update</button>
+      </div>
+      <div class="pt-2 border-t border-slate-800">
+        <div class="flex justify-between items-center mb-1">
+          <label for="min_well_lockout_input" class="text-xs font-semibold text-slate-300">Min Well Run for Lockout</label>
+          <span id="configured_min_lockout_txt" class="text-[11px] font-mono text-slate-400">--</span>
+        </div>
+        <p class="text-[11px] text-slate-400 mb-2">Minimum Well Pump run (0–600s) before starting settling lockout.</p>
+        <div class="flex gap-2">
+          <input type="number" id="min_well_lockout_input" min="0" max="600" step="1" placeholder="Secs (0–600)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500">
+          <button onclick="setMinWellLockout()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold">Save</button>
+        </div>
       </div>
     </div>
 
@@ -579,6 +590,11 @@
         delayInput.value = data.settling_delay_mins;
       }
 
+      const minLockoutInput = document.getElementById('min_well_lockout_input');
+      if (minLockoutInput && typeof data.min_well_lockout_secs === 'number') {
+        minLockoutInput.value = data.min_well_lockout_secs;
+      }
+
       const rdEnabled = document.getElementById('rapid_drain_enabled');
       const rdInput = document.getElementById('rapid_drain_mins_input');
       if (rdEnabled && rdInput && typeof data.rapid_drain_window_mins === 'number') {
@@ -777,6 +793,11 @@
           const cfgDelayEl = document.getElementById('configured_delay_txt');
           if (cfgDelayEl && typeof data.settling_delay_mins === 'number') {
             cfgDelayEl.innerText = `Configured: ${data.settling_delay_mins}m`;
+          }
+
+          const cfgMinLockoutEl = document.getElementById('configured_min_lockout_txt');
+          if (cfgMinLockoutEl && typeof data.min_well_lockout_secs === 'number') {
+            cfgMinLockoutEl.innerText = `Threshold: ${data.min_well_lockout_secs}s`;
           }
 
           const rdStatusEl = document.getElementById('rapid_drain_status_txt');
@@ -997,6 +1018,25 @@
           fetchStatus();
         })
         .catch(err => alert('Failed to update delay: ' + err.message));
+    }
+
+    function setMinWellLockout() {
+      if (!espIp) return alert('Please set ESP32 IP first.');
+      const raw = document.getElementById('min_well_lockout_input').value.trim();
+      if (!/^\d+$/.test(raw)) {
+        return alert('Please enter a whole number between 0 and 600 seconds.');
+      }
+      const secs = parseInt(raw, 10);
+      if (secs < 0 || secs > 600) {
+        return alert('Minimum well run threshold must be between 0 and 600 seconds.');
+      }
+      postApi(`/api/min_well_lockout?secs=${secs}`)
+        .then(d => {
+          const saved = (d && typeof d.min_well_lockout_secs === 'number') ? d.min_well_lockout_secs : secs;
+          alert(`Minimum well run threshold updated to ${saved} seconds.`);
+          fetchStatus();
+        })
+        .catch(err => alert('Failed to update threshold: ' + err.message));
     }
 
     function saveRapidDrain() {
