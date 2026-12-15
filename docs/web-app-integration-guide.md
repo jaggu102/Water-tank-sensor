@@ -1,6 +1,6 @@
 # Web App / PWA Integration & Update Guide
 
-Summary of all firmware API changes and recommended web app UI edits required to support the updated ESP32-S3 Water Level Controller firmware (`b39120e`).
+Summary of all REST API changes and recommended web dashboard UI updates required for the upgraded ESP32-S3 Water Level Controller firmware.
 
 ---
 
@@ -90,13 +90,32 @@ Summary of all firmware API changes and recommended web app UI edits required to
   - Now holds up to **20** persisted entries (previously 5 RAM-only entries) and **no longer includes empty `""` placeholder entries** (length is `0..20`).
   - Each entry now starts with full ISO-8601 IST date + time (`"YYYY-MM-DDTHH:MM:SS+05:30 - <message>"`) instead of time-only (`"HH:MM:SS+05:30 - <message>"`). Update any string splitting or timestamp formatting in the UI.
 - **IST Timestamps (`system_time`, `last_*_refill_time`):** Accurate IST (`+05:30`) backed by automatic UTC -> DS3231 NTP sync. Standard JavaScript `new Date(ts)` parses them directly without offset workarounds.
-- **Manual Run Telemetry:** `last_settle_duration_secs`, `last_settle_refill_time`, `last_main_duration_secs`, and `last_main_refill_time` now update after **manual** pump stops, mutual-exclusion switches, `/api/auto`, `/api/reset`, and fault stops as well as automatic fills.
+- **Manual Run Telemetry & Settling Rest Behavior:**
+  - `last_settle_duration_secs`, `last_settle_refill_time`, `last_main_duration_secs`, and `last_main_refill_time` now update after **manual** pump stops, pump-to-pump switches, `/api/auto`, `/api/reset`, and safety shutoffs as well as automatic fills.
+  - Running the Well Pump manually for at least `min_well_lockout_secs` (default `30` seconds) automatically enters `"SETTLING_LOCKOUT"` when stopped (even if the High sensor was not reached, and across power outages).
+  - Running the Filter Pump manually **during** `"SETTLING_LOCKOUT"` remains permitted, and automatic low-water backwash protection stays active unless Backwash Power itself is manually overridden; returning to Auto preserves the remaining settling countdown.
+  - `manual_mode` automatically resets to `false` (Automatic) on every power reboot and at midnight IST.
 
 ---
 
 ## 3. New & Updated `POST` Endpoints
 
 ### New Endpoints
+
+#### `POST /api/reset_lifetime`
+- **Parameters:** `pump=all|well|filter` *(optional, defaults to `all`)* — resets cumulative lifetime seconds and cycle counters in flash memory without affecting today's/yesterday's summaries.
+- **Success Response (`200 OK`):**
+  ```json
+  {
+    "status": "ok",
+    "reset": "all",
+    "total_well_secs": 0,
+    "total_well_cycles": 0,
+    "total_filter_secs": 0,
+    "total_filter_cycles": 0
+  }
+  ```
+- **Error Response (`400 Bad Request`):** Invalid `pump` value.
 
 #### `POST /api/min_well_lockout`
 - **Parameters:** `secs=0..600` (minimum Well Pump runtime in seconds required to start settling lockout on stop/power-outage; default `30`)
@@ -138,7 +157,7 @@ Summary of all firmware API changes and recommended web app UI edits required to
 | `POST /api/filter_pump` | `state` **must** be `"1"` or `"0"` (other values now return HTTP `400`) |
 | `POST /api/backwash_power` | `state` **must** be `"1"` or `"0"` (other values now return HTTP `400`) |
 | `POST /api/set_delay` | `mins` **must** be an integer `1..1440` (`0` and non-numeric strings now return HTTP `400`) |
-| `POST /api/sync_time` | Optional offline fallback only (NTP auto-syncs RTC). If kept, send standard **UTC** Unix seconds (`Math.floor(Date.now() / 1000)`) — do **not** add `+19800`. |
+| `POST /api/sync_time` | Optional offline fallback only (internet NTP syncs the clock automatically). Requires a valid UTC Unix timestamp (`>= 1700000000`, e.g. `Math.floor(Date.now() / 1000)`) — returns HTTP `400` on invalid values; do **not** add `+19800`. |
 
 ---
 
@@ -149,10 +168,9 @@ Summary of all firmware API changes and recommended web app UI edits required to
   - Hide or show idle state when `*_started_at` is `null`.
 - [x] **Usage & Lifetime Stats Card:**
   - Display **Today** vs **Yesterday** runtime minutes (`today_well_mins`, `today_filter_mins`, `yesterday_well_mins`, `yesterday_filter_mins`).
-  - Display **Lifetime Totals**: `total_well_secs` / `total_filter_secs` (formatted as hours & minutes) alongside `total_well_cycles` / `total_filter_cycles`.
-- [x] **Settling Lockout Threshold & Countdown UI:**
-  - Display remaining lockout countdown in hours and minutes (`Xh Ym`).
-  - Add a settings control (`0..600` secs, default `30`) for `min_well_lockout_secs` wired to `POST /api/min_well_lockout`.
+  - Display **Lifetime Totals**: `total_well_secs` / `total_filter_secs` (formatted as hours & minutes) alongside `total_well_cycles` / `total_filter_cycles`, plus a Reset button wired to `POST /api/reset_lifetime` (with confirmation prompt).
+- [x] **Settling Lockout Threshold Setting:**
+  - Add a numeric input (`0..600` seconds, default `30`) bound to `min_well_lockout_secs` and wired to `POST /api/min_well_lockout`.
 - [x] **Rapid Depletion Leak Guard UI:**
   - Show a high-priority leak alert banner with a Reset action when `fault === "MAIN_RAPID_DEPLETION"`.
   - Show a subtle status pill (e.g., *"Leak watch active"*) when `rapid_drain_armed === true`.

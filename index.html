@@ -124,6 +124,23 @@
       </div>
     </div>
 
+    <!-- Usage & Lifetime Stats Reset -->
+    <div class="pt-3 border-t border-slate-700">
+      <h2 class="text-sm font-semibold mb-1 text-sky-300">📊 Usage &amp; Lifetime Stats Reset</h2>
+      <p class="text-[11px] text-slate-400 mb-2">Resets cumulative lifetime runtime and cycle counters (Today/Yesterday stats are kept).</p>
+      <div class="grid grid-cols-3 gap-2">
+        <button onclick="resetLifetime('well')" class="py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-xs font-semibold text-sky-300">
+          Reset Well
+        </button>
+        <button onclick="resetLifetime('filter')" class="py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-xs font-semibold text-emerald-300">
+          Reset Filter
+        </button>
+        <button onclick="resetLifetime('all')" class="py-2 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-600/50 rounded-xl text-xs font-semibold text-amber-300">
+          Reset All
+        </button>
+      </div>
+    </div>
+
     <!-- Advanced / Diagnostics -->
     <details class="pt-3 border-t border-slate-700">
       <summary class="text-xs font-semibold text-slate-400 cursor-pointer select-none hover:text-slate-200">
@@ -358,9 +375,41 @@
       <button onclick="sendPost('/api/reset?reboot=0')" class="py-2.5 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-600/50 rounded-xl text-xs font-bold text-amber-300">
         Clear Locks/Faults
       </button>
-      <button onclick="if(confirm('Reboot ESP32 now?')) sendPost('/api/reset?reboot=1')" class="py-2.5 bg-red-600/20 hover:bg-red-600/30 border border-red-600/50 rounded-xl text-xs font-bold text-red-300">
+      <button onclick="confirmReboot()" class="py-2.5 bg-red-600/20 hover:bg-red-600/30 border border-red-600/50 rounded-xl text-xs font-bold text-red-300">
         Reboot ESP32
       </button>
+    </div>
+  </div>
+
+  <!-- Modern Toast Notification -->
+  <div id="toast_box" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm hidden pointer-events-auto">
+    <div id="toast_inner" onclick="hideToast()" class="flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-2xl text-xs font-semibold backdrop-blur-md cursor-pointer">
+      <span id="toast_icon" class="text-base shrink-0">ℹ️</span>
+      <span id="toast_msg" class="flex-1 leading-snug"></span>
+    </div>
+  </div>
+
+  <!-- Modern Confirmation / Message Modal -->
+  <div id="app_modal" onclick="if(event.target === this) resolveAppModal(false)" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div id="modal_icon_wrap" class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 bg-amber-500/15 border border-amber-500/30">
+          <span id="modal_icon">⚠️</span>
+        </div>
+        <div class="flex-1 min-w-0">
+          <h3 id="modal_title" class="text-sm font-bold text-slate-100">Confirm Action</h3>
+          <p id="modal_message" class="text-xs text-slate-300 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+      <div id="modal_details" class="hidden bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs"></div>
+      <div class="flex gap-2 pt-1">
+        <button id="modal_cancel_btn" onclick="resolveAppModal(false)" class="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl text-xs font-semibold text-slate-200">
+          Cancel
+        </button>
+        <button id="modal_confirm_btn" onclick="resolveAppModal(true)" class="flex-1 py-2.5 rounded-xl text-xs font-bold text-white">
+          Confirm
+        </button>
+      </div>
     </div>
   </div>
 
@@ -671,16 +720,140 @@
       return body;
     }
 
+    let toastTimer = null;
+    function showToast(message, type = 'info') {
+      const box = document.getElementById('toast_box');
+      const inner = document.getElementById('toast_inner');
+      const iconEl = document.getElementById('toast_icon');
+      const msgEl = document.getElementById('toast_msg');
+      if (!box || !inner || !iconEl || !msgEl) return;
+
+      const styles = {
+        success: { cls: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100', icon: '✅' },
+        error: { cls: 'bg-red-950/95 border-red-500/60 text-red-100', icon: '❌' },
+        warn: { cls: 'bg-amber-950/95 border-amber-500/60 text-amber-100', icon: '⚠️' },
+        info: { cls: 'bg-slate-800/95 border-sky-500/50 text-slate-100', icon: 'ℹ️' }
+      };
+      const cfg = styles[type] || styles.info;
+      inner.className = `flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-2xl text-xs font-semibold backdrop-blur-md cursor-pointer ${cfg.cls}`;
+      iconEl.innerText = cfg.icon;
+      msgEl.innerText = message;
+
+      box.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, 3400);
+    }
+
+    function hideToast() {
+      const box = document.getElementById('toast_box');
+      if (box) box.classList.add('hidden');
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+    }
+
+    let modalResolver = null;
+    function resolveAppModal(confirmed) {
+      const modal = document.getElementById('app_modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+      if (modalResolver) {
+        const fn = modalResolver;
+        modalResolver = null;
+        fn(Boolean(confirmed));
+      }
+    }
+
+    function showConfirm({ title = 'Confirm Action', message = '', details = [], confirmText = 'Confirm', cancelText = 'Cancel', variant = 'warn', icon = '⚠️' } = {}) {
+      const modal = document.getElementById('app_modal');
+      if (!modal) return Promise.resolve(false);
+      if (modalResolver) resolveAppModal(false);
+
+      const iconWrap = document.getElementById('modal_icon_wrap');
+      const iconEl = document.getElementById('modal_icon');
+      const titleEl = document.getElementById('modal_title');
+      const msgEl = document.getElementById('modal_message');
+      const detailsEl = document.getElementById('modal_details');
+      const cancelBtn = document.getElementById('modal_cancel_btn');
+      const confirmBtn = document.getElementById('modal_confirm_btn');
+
+      const variants = {
+        danger: {
+          wrap: 'bg-red-500/15 border-red-500/30',
+          btn: 'bg-red-600 hover:bg-red-500'
+        },
+        warn: {
+          wrap: 'bg-amber-500/15 border-amber-500/30',
+          btn: 'bg-amber-600 hover:bg-amber-500'
+        },
+        info: {
+          wrap: 'bg-sky-500/15 border-sky-500/30',
+          btn: 'bg-sky-600 hover:bg-sky-500'
+        }
+      };
+      const v = variants[variant] || variants.warn;
+
+      if (iconWrap) iconWrap.className = `w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 border ${v.wrap}`;
+      if (iconEl) iconEl.innerText = icon;
+      if (titleEl) titleEl.innerText = title;
+      if (msgEl) msgEl.innerText = message;
+      if (cancelBtn) cancelBtn.innerText = cancelText;
+      if (confirmBtn) {
+        confirmBtn.innerText = confirmText;
+        confirmBtn.className = `flex-1 py-2.5 rounded-xl text-xs font-bold text-white ${v.btn}`;
+      }
+
+      if (detailsEl) {
+        detailsEl.textContent = '';
+        if (Array.isArray(details) && details.length > 0) {
+          details.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'flex justify-between items-center';
+            const k = document.createElement('span');
+            k.className = 'text-slate-400';
+            k.textContent = item.label;
+            const val = document.createElement('span');
+            val.className = 'font-mono font-semibold text-slate-100';
+            val.textContent = item.value;
+            row.appendChild(k);
+            row.appendChild(val);
+            detailsEl.appendChild(row);
+          });
+          detailsEl.classList.remove('hidden');
+        } else {
+          detailsEl.classList.add('hidden');
+        }
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      return new Promise((resolve) => {
+        modalResolver = resolve;
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modalResolver) {
+        resolveAppModal(false);
+      }
+    });
+
     function syncClock() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       // Send standard UTC Unix seconds (firmware handles IST +05:30 offset internally)
       const utcEpoch = Math.floor(Date.now() / 1000);
+      if (utcEpoch < 1700000000) {
+        return showToast('Phone clock appears invalid; cannot sync RTC.', 'error');
+      }
       postApi(`/api/sync_time?epoch=${utcEpoch}`)
         .then(d => {
-          alert('RTC Clock synced: ' + ((d && d.time) || 'OK'));
+          showToast('RTC Clock synced: ' + ((d && d.time) || 'OK'), 'success');
           fetchStatus();
         })
-        .catch(err => alert('Failed to sync clock: ' + err.message));
+        .catch(err => showToast('Failed to sync clock: ' + err.message, 'error'));
     }
 
     function updatePumpButton(btnId, txtId, startedId, isRunning, runtimeSecs, startedAt) {
@@ -979,91 +1152,110 @@
     }
 
     function toggleWellPump() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const target = (!wellPumpState) ? 1 : 0;
       postApi(`/api/well_pump?state=${target}`)
         .then(() => setTimeout(fetchStatus, 300))
-        .catch(err => alert('Well Pump command failed: ' + err.message));
+        .catch(err => showToast('Well Pump command failed: ' + err.message, 'error'));
     }
 
-    function toggleFilterPump() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+    async function toggleFilterPump() {
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const target = (!filterPumpState) ? 1 : 0;
+      if (target === 1 && lastStatusData && lastStatusData.settling_remaining_secs > 0) {
+        const remainingSecs = lastStatusData.settling_remaining_secs;
+        const totalDelaySecs = Math.max(0, (lastStatusData.settling_delay_mins || 0) * 60);
+        const restedSecs = Math.max(0, totalDelaySecs - remainingSecs);
+        const restedStr = formatLockoutRemaining(restedSecs);
+        const remainingStr = formatLockoutRemaining(remainingSecs);
+        const confirmed = await showConfirm({
+          title: 'Settling Lockout Active',
+          message: 'Water in the Settlement Tank has not finished settling yet. Start Filter Pump anyway?',
+          details: [
+            { label: 'Water in rest for', value: restedStr },
+            { label: 'Lockout remaining', value: remainingStr }
+          ],
+          confirmText: 'Start Anyway',
+          variant: 'warn',
+          icon: '⏳'
+        });
+        if (!confirmed) return;
+      }
       postApi(`/api/filter_pump?state=${target}`)
         .then(() => setTimeout(fetchStatus, 300))
-        .catch(err => alert('Filter Pump command failed: ' + err.message));
+        .catch(err => showToast('Filter Pump command failed: ' + err.message, 'error'));
     }
 
     function toggleBackwashPower() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const target = (!backwashEnabledState) ? 1 : 0;
       postApi(`/api/backwash_power?state=${target}`)
         .then(() => setTimeout(fetchStatus, 300))
-        .catch(err => alert('Backwash Power command failed: ' + err.message));
+        .catch(err => showToast('Backwash Power command failed: ' + err.message, 'error'));
     }
 
     function setDelay() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const raw = document.getElementById('delay_mins_input').value.trim();
       if (!/^\d+$/.test(raw)) {
-        return alert('Please enter a whole number between 1 and 1440 minutes.');
+        return showToast('Please enter a whole number between 1 and 1440 minutes.', 'warn');
       }
       const mins = parseInt(raw, 10);
       if (mins < 1 || mins > 1440) {
-        return alert('Settling delay must be between 1 and 1440 minutes.');
+        return showToast('Settling delay must be between 1 and 1440 minutes.', 'warn');
       }
       postApi(`/api/set_delay?mins=${mins}`)
         .then(() => {
-          alert(`Settling delay updated to ${mins} minutes.`);
+          showToast(`Settling delay updated to ${mins} minutes.`, 'success');
           fetchStatus();
         })
-        .catch(err => alert('Failed to update delay: ' + err.message));
+        .catch(err => showToast('Failed to update delay: ' + err.message, 'error'));
     }
 
     function setMinWellLockout() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const raw = document.getElementById('min_well_lockout_input').value.trim();
       if (!/^\d+$/.test(raw)) {
-        return alert('Please enter a whole number between 0 and 600 seconds.');
+        return showToast('Please enter a whole number between 0 and 600 seconds.', 'warn');
       }
       const secs = parseInt(raw, 10);
       if (secs < 0 || secs > 600) {
-        return alert('Minimum well run threshold must be between 0 and 600 seconds.');
+        return showToast('Minimum well run threshold must be between 0 and 600 seconds.', 'warn');
       }
       postApi(`/api/min_well_lockout?secs=${secs}`)
         .then(d => {
           const saved = (d && typeof d.min_well_lockout_secs === 'number') ? d.min_well_lockout_secs : secs;
-          alert(`Minimum well run threshold updated to ${saved} seconds.`);
+          showToast(`Minimum well run threshold updated to ${saved} seconds.`, 'success');
           fetchStatus();
         })
-        .catch(err => alert('Failed to update threshold: ' + err.message));
+        .catch(err => showToast('Failed to update threshold: ' + err.message, 'error'));
     }
 
     function saveRapidDrain() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const enabled = document.getElementById('rapid_drain_enabled').checked;
       let mins = 0;
       if (enabled) {
         const raw = document.getElementById('rapid_drain_mins_input').value.trim();
         if (!/^\d+$/.test(raw)) {
-          return alert('Please enter a whole number between 1 and 180 minutes.');
+          return showToast('Please enter a whole number between 1 and 180 minutes.', 'warn');
         }
         mins = parseInt(raw, 10);
         if (mins < 1 || mins > 180) {
-          return alert('Rapid depletion window must be between 1 and 180 minutes.');
+          return showToast('Rapid depletion window must be between 1 and 180 minutes.', 'warn');
         }
       }
       postApi(`/api/rapid_drain?mins=${mins}`)
         .then(d => {
           const saved = (d && typeof d.rapid_drain_window_mins === 'number') ? d.rapid_drain_window_mins : mins;
-          alert(saved > 0 ? `Leak guard enabled (${saved}m window).` : 'Leak guard disabled.');
+          showToast(saved > 0 ? `Leak guard enabled (${saved}m window).` : 'Leak guard disabled.', 'success');
           fetchStatus();
         })
-        .catch(err => alert('Failed to save leak guard: ' + err.message));
+        .catch(err => showToast('Failed to save leak guard: ' + err.message, 'error'));
     }
 
     function saveBackwashWindow() {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       const enabled = document.getElementById('bw_window_enabled').checked ? 1 : 0;
       const start = document.getElementById('bw_window_start').value.trim();
       const end = document.getElementById('bw_window_end').value.trim();
@@ -1072,10 +1264,10 @@
       let endpoint = `/api/backwash_window?enabled=${enabled}`;
       if (enabled === 1 || (start && end)) {
         if (!timeRe.test(start) || !timeRe.test(end)) {
-          return alert('Please enter valid Start and End times (HH:MM).');
+          return showToast('Please enter valid Start and End times (HH:MM).', 'warn');
         }
         if (start === end) {
-          return alert('Start and End times cannot be identical.');
+          return showToast('Start and End times cannot be identical.', 'warn');
         }
         endpoint += `&start=${start}&end=${end}`;
       }
@@ -1085,17 +1277,65 @@
           const isEn = d ? d.backwash_window_enabled : (enabled === 1);
           const s = (d && d.backwash_window_start) || start;
           const e = (d && d.backwash_window_end) || end;
-          alert(isEn ? `Backwash window enabled (${s}–${e} IST).` : 'Backwash inhibit window disabled.');
+          showToast(isEn ? `Backwash window enabled (${s}–${e} IST).` : 'Backwash inhibit window disabled.', 'success');
           fetchStatus();
         })
-        .catch(err => alert('Failed to save backwash window: ' + err.message));
+        .catch(err => showToast('Failed to save backwash window: ' + err.message, 'error'));
+    }
+
+    async function resetLifetime(pump = 'all') {
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
+      if (!['all', 'well', 'filter'].includes(pump)) {
+        return showToast('Invalid pump selection.', 'error');
+      }
+      const label = pump === 'all' ? 'both pumps' : (pump === 'well' ? 'Well Pump' : 'Filter Pump');
+      const confirmed = await showConfirm({
+        title: 'Reset Lifetime Stats?',
+        message: `Reset cumulative lifetime runtime and cycle counters for ${label}? Today and Yesterday summaries will be kept.`,
+        confirmText: 'Reset Stats',
+        variant: 'warn',
+        icon: '🗑️'
+      });
+      if (!confirmed) return;
+
+      postApi(`/api/reset_lifetime?pump=${pump}`)
+        .then(d => {
+          if (d) {
+            const setEl = (id, text) => {
+              const el = document.getElementById(id);
+              if (el) el.innerText = text;
+            };
+            if (typeof d.total_well_secs === 'number') setEl('stat_total_well_time', formatLifetimeSecs(d.total_well_secs));
+            if (typeof d.total_well_cycles === 'number') setEl('stat_total_well_cycles', `${d.total_well_cycles} runs`);
+            if (typeof d.total_filter_secs === 'number') setEl('stat_total_filter_time', formatLifetimeSecs(d.total_filter_secs));
+            if (typeof d.total_filter_cycles === 'number') setEl('stat_total_filter_cycles', `${d.total_filter_cycles} runs`);
+          }
+          showToast(`Lifetime stats reset (${pump}).`, 'success');
+          fetchStatus();
+        })
+        .catch(err => showToast('Failed to reset lifetime stats: ' + err.message, 'error'));
+    }
+
+    async function confirmReboot() {
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
+      const confirmed = await showConfirm({
+        title: 'Reboot ESP32?',
+        message: 'The controller will restart and briefly disconnect from Wi-Fi.',
+        confirmText: 'Reboot Now',
+        variant: 'danger',
+        icon: '🔄'
+      });
+      if (confirmed) sendPost('/api/reset?reboot=1');
     }
 
     function sendPost(endpoint) {
-      if (!espIp) return alert('Please set ESP32 IP first.');
+      if (!espIp) return showToast('Please set ESP32 IP first.', 'warn');
       postApi(endpoint)
-        .then(() => setTimeout(fetchStatus, 400))
-        .catch(err => alert('Command failed: ' + err.message));
+        .then(() => {
+          showToast('Command sent.', 'success');
+          setTimeout(fetchStatus, 400);
+        })
+        .catch(err => showToast('Command failed: ' + err.message, 'error'));
     }
 
     // Poll status every 2 seconds
